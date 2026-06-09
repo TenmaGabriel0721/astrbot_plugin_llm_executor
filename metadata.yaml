@@ -1,5 +1,5 @@
 name: astrbot_plugin_llm_executor
 version: 1.2.0
-author: 珈百璃
+author: TenmaGabriel0721
 description: 让LLM代理用户或以Bot自身身份执行AstrBot指令，支持原生过滤器校验、Bot框架管理员身份执行管理员指令和高影响操作安全约束。
 repo: https://github.com/TenmaGabriel0721/astrbot_plugin_llm_executor
