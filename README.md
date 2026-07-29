@@ -11,6 +11,7 @@
 - 👤 **管理员用户列表**：支持配置特定用户执行管理员指令
 - 🛡️ **Bot 管理员身份**：当 `bot_user_id` 是 AstrBot 框架管理员时，可在 `as_bot=true` 下以 Bot 身份执行低风险管理员指令
 - 🔄 **自动缓存**：自动缓存指令处理器，提高执行效率
+- 📱 **QQ 官方 Bot 兼容**：支持 `qq_official` 和 `qq_official_webhook` 的 OpenID、平台指令筛选与长文本普通消息分段
 
 ## 设计理念
 
@@ -36,7 +37,8 @@
 **参数：**
 - `command` (string, 必需): 要执行的指令名（不含前缀），如 "钓鱼"、"签到"、"背包"
 - `args` (string, 可选): 指令参数，多个参数用空格分隔
-- `at_qq_list` (array[string], 可选): 需要 @ 的目标用户 QQ 号列表
+- `at_user_id_list` (array[string], 可选): 需要 @ 的平台用户 ID 列表。OneBot 填 QQ 号，QQ 官方 Bot 填 `member_openid`/`user_openid`
+- `at_qq_list` (array[string], 可选): `at_user_id_list` 的兼容别名
 - `reply_image_url` (string, 可选): 需要引用图片时传入图片地址
 - `as_bot` (boolean, 可选): 是否以 Bot 自己的身份执行指令（默认 false）
   - `false`（默认）：代理用户执行，使用用户的身份和账户
@@ -83,6 +85,8 @@ JSON 格式的可执行指令列表，按插件分组
 | `allow_admin_commands` | bool | false | 是否允许所有用户执行管理员指令 |
 | `admin_users` | list | [] | 管理员用户列表，这些用户可以执行管理员指令 |
 | `bot_user_id` | string | "bot_self" | Bot 自己的用户 ID，用于 as_bot=true 时的身份标识 |
+| `bot_user_id_by_platform` | object | {} | 按平台覆盖 Bot 身份，可分别配置 `aiocqhttp`、`qq_official`、`qq_official_webhook` |
+| `bot_nickname` | string | "珈百璃" | `as_bot=true` 时向目标插件暴露的 Bot 昵称 |
 | `enable_forward` | bool | true | 长文本结果是否自动使用合并转发 |
 | `forward_threshold` | int | 1500 | 触发合并转发的文本长度阈值 |
 | `at_position_mode` | string | "before_args" | 未使用 @ 占位符时，@ 用户默认放在参数前还是参数后 |
@@ -133,7 +137,15 @@ JSON 格式的可执行指令列表，按插件分组
     "bot_user_id": "123456789"
 }
 ```
-注：`bot_user_id` 可以设置为 Bot 的 QQ 号或其他唯一标识。
+注：`bot_user_id` 可以设置为 Bot 的 QQ 号或其他唯一标识。多平台部署时建议通过 `bot_user_id_by_platform` 为 QQ 官方 Bot 设置独立身份。
+
+### QQ 官方 Bot 说明
+
+- 需先在官方 Bot 对应 profile 的 `plugin_set` 中启用 `astrbot_plugin_llm_executor`，否则 LLM 不会看到执行工具。
+- WebSocket 和 Webhook 均受支持，平台名分别为 `qq_official` 和 `qq_official_webhook`。
+- 官方 Bot 的用户和群标识是不透明 OpenID，不能用普通 QQ 号自动换算。
+- 官方 Bot 不支持 OneBot 合并转发；执行器会将 `Node`/`Nodes` 降级为普通消息，并对超长文本分段。
+- 执行器兼容官方 Bot 不等于所有目标插件都兼容。目标插件未在当前 `plugin_set` 启用、未声明支持当前平台，或处理器限定为 OneBot 时，指令会被过滤。
 
 ### Bot 自身执行功能说明
 
@@ -198,6 +210,15 @@ JSON 格式的可执行指令列表，按插件分组
 珈百璃
 
 ## 版本历史
+
+### v1.3.0
+- ✨ 兼容 QQ 官方 Bot WebSocket/Webhook 和 OpenID `At`
+- 🛡️ 按当前 profile 插件集、目标插件平台声明和处理器过滤器限制可执行指令
+- 📨 官方 Bot 合并转发降级和长文本分段
+- 👤 新增按平台 Bot 逻辑身份配置
+
+### v1.2.1
+- 🔧 兼容新版 LLM 工具调用的 `ContextWrapper`，自动解包真实消息事件
 
 ### v1.2.0
 - ✨ 支持 `as_bot=true` 且 `bot_user_id` 是 AstrBot 框架管理员时，以 Bot 自身管理员身份执行管理员指令

@@ -35,6 +35,23 @@
 - 也可以使用自定义的唯一标识符，如 `"bot_self"`、`"assistant_ai"` 等
 - 确保该 ID 在系统中是唯一的
 
+多平台部署时，可以按平台覆盖 Bot 身份和昵称：
+
+```json
+{
+    "bot_user_id": "bot_self",
+    "bot_user_id_by_platform": {
+        "aiocqhttp": "123456789",
+        "qq_official": "official-bot-openid",
+        "qq_official_webhook": "official-webhook-bot"
+    },
+    "bot_nickname": "珈百璃"
+}
+```
+
+QQ 官方 Bot 使用 OpenID 体系，建议为 `qq_official` 和
+`qq_official_webhook` 分别配置稳定且唯一的身份。
+
 ## 使用示例
 
 ### 场景 1：钓鱼游戏
@@ -107,24 +124,13 @@ LLM: execute_command(command="转账", args="500", at_qq_list=[user_id], as_bot=
 
 当 `as_bot=true` 时，插件会：
 
-1. **保存原始发送者 ID**
-   ```python
-   original_sender_id = event.unified_msg_origin.sender.user_id
-   ```
-
-2. **替换为 Bot 的 ID**
-   ```python
-   event.unified_msg_origin.sender.user_id = self.bot_user_id
-   ```
-
-3. **执行指令**
-   - 目标插件通过 `event.get_sender_id()` 获取到的是 Bot 的 ID
-   - 所有操作都作用于 Bot 的账户
-
-4. **恢复原始 ID**
-   ```python
-   event.unified_msg_origin.sender.user_id = original_sender_id
-   ```
+1. **解析当前平台身份**：优先使用 `bot_user_id_by_platform`，否则回退到
+   `bot_user_id`。
+2. **保存原始事件状态**：记录消息文本、消息组件和结果等可变字段。
+3. **创建隔离身份包装器**：目标插件通过 `event.get_sender_id()`、
+   `event.get_sender_name()` 或消息发送者字段读取到 Bot 身份；原始平台事件和
+   QQ 官方 Bot 的 OpenID 路由信息保持不变。
+4. **执行并恢复状态**：指令执行完成后恢复原始事件的可变状态，避免影响后续处理。
 
 ### 返回值标识
 
@@ -242,7 +248,7 @@ Bot 转账给用户 → as_bot=true
 ### 2. 权限限制
 
 - 普通非管理员指令可以按用户意图代理用户或以 Bot 自身身份执行
-- Bot 执行管理员指令需要将插件配置中的 `bot_user_id` 加入 AstrBot 框架主配置 `admins_id`
+- Bot 执行管理员指令需要将当前平台实际使用的 Bot ID（`bot_user_id_by_platform` 或 `bot_user_id`）加入对应 AstrBot profile 的 `admins_id`
 - 管理员指令只建议用于可信用户明确要求的低风险操作
 - 重启、关闭、停止、更新、重载、删除、清空、重置、权限变更、群发、广播、@全体等高影响管理员操作默认不应自动执行
 
@@ -271,10 +277,10 @@ execute_command(command="注册", as_bot=true)
 
 ### 问题 2：Bot 身份识别不正确
 
-**原因**：`bot_user_id` 配置不正确
+**原因**：当前平台的 Bot 身份配置不正确
 
 **解决**：
-1. 检查配置文件中的 `bot_user_id`
+1. 检查配置文件中的 `bot_user_id_by_platform` 和 `bot_user_id`
 2. 确保 ID 唯一且不与其他用户冲突
 3. 重启插件使配置生效
 

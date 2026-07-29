@@ -1,5 +1,28 @@
 # 更新日志
 
+## [1.3.0] - 2026-07-29
+
+### 新增
+
+- 支持 QQ 官方 Bot WebSocket 和 Webhook，兼容非数字 OpenID、`At` 用户与按平台 Bot 身份。
+- 官方 Bot 下自动将 `Node`/`Nodes` 合并转发降级为普通消息，并按 3900 字分段。
+
+### 修复
+
+- 按当前 profile 的 `plugin_set`、目标插件 `support_platforms` 和处理器平台/会话过滤器列出可执行指令，避免官方 Bot 误列或调用 OneBot 专用指令。
+- 使用当前会话对应的 AstrBot 配置校验管理员权限。
+- `as_bot=true` 为下游插件提供隔离的身份消息副本，不破坏 QQ 官方 Bot 回复所需的原始 OpenID 路由。
+
+---
+
+## [1.2.1] - 2026-06-30
+
+### 修复
+
+- 兼容 AstrBot 新版 LLM 工具调用传入的 `ContextWrapper`，自动解包真实消息事件，避免 `execute_command` 和 `list_executable_commands` 访问 `message_str` 时报错。
+
+---
+
 ## [1.2.0] - 2026-05-27
 
 ### ✨ 新增功能

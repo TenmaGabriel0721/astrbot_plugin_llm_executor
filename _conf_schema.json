@@ -35,6 +35,35 @@
         "default": "bot_self",
         "hint": "当使用as_bot=true时，Bot会以此ID作为自己的身份执行指令。可以设置为Bot的QQ号或其他唯一标识"
     },
+    "bot_user_id_by_platform": {
+        "description": "按平台设置Bot自身用户ID",
+        "type": "object",
+        "items": {
+            "aiocqhttp": {
+                "type": "string",
+                "default": "",
+                "hint": "OneBot/aiocqhttp 下的Bot身份，通常填QQ号"
+            },
+            "qq_official": {
+                "type": "string",
+                "default": "",
+                "hint": "QQ官方Bot WebSocket下的独立逻辑身份，可填稳定OpenID或自定义唯一ID"
+            },
+            "qq_official_webhook": {
+                "type": "string",
+                "default": "",
+                "hint": "QQ官方Bot Webhook下的独立逻辑身份"
+            }
+        },
+        "default": {},
+        "hint": "优先级高于bot_user_id。QQ官方Bot使用OpenID体系，建议为官方平台单独配置；留空则回退到bot_user_id"
+    },
+    "bot_nickname": {
+        "description": "Bot自己的昵称",
+        "type": "string",
+        "default": "珈百璃",
+        "hint": "当使用as_bot=true时，Bot会以此昵称作为自己的身份名称（被下棋、对战类插件读取 sender_name 时返回此值）"
+    },
     "enable_forward": {
         "description": "是否启用合并转发功能",
         "type": "bool",
