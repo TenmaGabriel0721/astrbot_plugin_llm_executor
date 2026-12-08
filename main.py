@@ -130,7 +130,7 @@ class BotIdentityEventWrapper:
     "astrbot_plugin_llm_executor",
     "珈百璃",
     "让LLM代理执行Bot指令或以Bot自身执行，配合command_query插件使用",
-    "1.3.0",
+    "1.3.1",
 )
 class LLMExecutorPlugin(Star):
     """
@@ -1197,42 +1197,7 @@ class LLMExecutorPlugin(Star):
     async def execute_command(
         self, event: AstrMessageEvent, **kwargs
     ) -> CallToolResult:
-        """🎮 执行 AstrBot 指令
-
-        当用户明确要求 Bot 帮忙使用某个 AstrBot 功能时，使用此工具执行对应指令。
-        用户手动执行时应使用当前会话配置的指令前缀。
-        必须先确定指令是否存在，先使用 search_command 查询。
-
-        【普通非管理员指令】
-        - 普通指令可以按用户意图正常执行。
-        - 用户让你“帮我执行”时，默认使用 as_bot=false，表示代理用户执行。
-        - 用户明确让“你自己执行 / 你也执行 / 用你的身份执行”时，可以使用 as_bot=true。
-
-        【管理员权限指令】
-        - 管理员指令必须谨慎执行。
-        - 非管理员用户请求管理员指令时，只有在用户可信、目标明确、操作低风险，并且用户明确希望 Bot 自己处理时，才可以使用 as_bot=true。
-        - as_bot=true 会尝试以 Bot 自己身份执行；只有 Bot 的账号已被配置为 AstrBot 框架管理员时，管理员指令才可能通过权限校验。
-        - 高影响管理员指令默认禁止自动执行，即使用户关系很好也不要调用，例如：重启、关闭、停止、更新、重载、删除、清空、重置、权限变更、添加/删除管理员、群发、广播、@全体等。
-
-        【使用场景】
-        - 用户说"帮我钓鱼" → execute_command(command="钓鱼", as_bot=false)
-        - 用户说"你也去钓鱼吧" → execute_command(command="钓鱼", as_bot=true)
-        - 目标插件支持当前平台时，可使用 at_user_id_list 传入目标用户 ID。
-        - 用户说"帮我重启机器人" → 不要调用此工具，应该拒绝自动执行
-
-        【特殊参数支持】
-        - at_user_id_list: 当指令需要@目标用户时使用。OneBot 传 QQ 号，QQ 官方 Bot 传 member/user OpenID。
-        - at_qq_list: at_user_id_list 的旧兼容参数名。
-        - reply_image_url: 当指令需要引用图片时使用（如设置群头像、裁剪图片等）
-
-        【注意事项】
-        - 指令名不需要带前缀（如 / 或 ~）。
-        - 如果指令需要参数，在 args 中传入。
-        - 用户表达模糊时，先确认意图；不要为了省事直接执行最接近的指令。
-        - 如果目标用户、时间、数量、图片等关键参数不明确，先追问，不要猜测执行。
-        - 执行器支持当前平台，不代表目标指令插件也支持；平台不兼容时不要尝试绕过校验。
-        - 不确定是否为高影响管理员指令时，不要执行。
-        - 工具执行后的 result/images 会返回给你，用于向用户总结结果。
+        """执行当前可用插件的指令，根据用户或 Bot 自己的意图找到并执行对应插件指令；不清楚指令或参数时，用 search_command 查询。将输出发送到当前会话。默认以当前用户身份执行；as_bot=true 时以 Bot 自己的身份执行，支持执行 AstrBot 管理员指令。
 
         Args:
             command(string): 要执行的指令名（不含前缀），如 "钓鱼"、"签到"、"背包"

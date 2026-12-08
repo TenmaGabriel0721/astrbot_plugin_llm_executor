@@ -1,5 +1,13 @@
 # 更新日志
 
+## [1.3.1] - 2026-12-09
+
+### Changed
+
+- Simplify the `execute_command` tool description to support requests from users or the Bot itself, document optional command lookup and execution identities, and state support for AstrBot administrator commands.
+
+---
+
 ## [1.3.0] - 2026-07-29
 
 ### 新增
