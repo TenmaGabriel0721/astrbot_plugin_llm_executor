@@ -3,6 +3,7 @@ import inspect
 import json
 import mimetypes
 import re
+from contextlib import aclosing
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from astrbot.core.star.star_handler import StarHandlerMetadata, star_handlers_re
 
 QQ_OFFICIAL_PLATFORMS = frozenset({"qq_official", "qq_official_webhook"})
 QQ_OFFICIAL_TEXT_LIMIT = 3900
+COMMAND_EXECUTION_EXTRA_KEY = "llm_executor_command_execution"
 
 
 class BotIdentityEventWrapper:
@@ -130,7 +132,7 @@ class BotIdentityEventWrapper:
     "astrbot_plugin_llm_executor",
     "珈百璃",
     "让LLM代理执行Bot指令或以Bot自身执行，配合command_query插件使用",
-    "1.3.1",
+    "1.3.2",
 )
 class LLMExecutorPlugin(Star):
     """
@@ -562,6 +564,7 @@ class LLMExecutorPlugin(Star):
             else None,
             "is_wake": getattr(event, "is_wake", None),
             "is_at_or_wake_command": getattr(event, "is_at_or_wake_command", None),
+            "_force_stopped": getattr(event, "_force_stopped", None),
             "role": getattr(event, "role", None),
         }
 
@@ -590,6 +593,8 @@ class LLMExecutorPlugin(Star):
             event.is_wake = state["is_wake"]
         if state["is_at_or_wake_command"] is not None:
             event.is_at_or_wake_command = state["is_at_or_wake_command"]
+        if state["_force_stopped"] is not None:
+            event._force_stopped = state["_force_stopped"]
         if state["role"] is not None:
             event.role = state["role"]
         if hasattr(event, "_extras"):
@@ -608,6 +613,15 @@ class LLMExecutorPlugin(Star):
     def _validate_handler_filters(
         self, handler: StarHandlerMetadata, event: AstrMessageEvent
     ) -> tuple[bool, str, dict[str, Any]]:
+        """Validate a requested command separately from incoming activation.
+
+        Args:
+            handler: Target command handler whose policy has already been checked.
+            event: Event exposing the requested execution identity.
+
+        Returns:
+            Filter decision, failure reason, and parsed command parameters.
+        """
         cfg = self._get_astrbot_config(event)
         original_message_str = event.message_str
         event.message_str = original_message_str.lstrip("/")
@@ -615,8 +629,14 @@ class LLMExecutorPlugin(Star):
             event.message_obj.message_str = event.message_str
         event.is_wake = True
         event.is_at_or_wake_command = True
+        command_execution_state = None
         if hasattr(event, "_extras"):
             event._extras.pop("parsed_params", None)
+            command_execution_state = (
+                COMMAND_EXECUTION_EXTRA_KEY in event._extras,
+                event._extras.get(COMMAND_EXECUTION_EXTRA_KEY),
+            )
+            event._extras[COMMAND_EXECUTION_EXTRA_KEY] = True
 
         try:
             for filter_ in handler.event_filters:
@@ -666,6 +686,12 @@ class LLMExecutorPlugin(Star):
                 event.message_obj.message_str = original_message_str
             if hasattr(event, "_extras"):
                 event._extras.pop("parsed_params", None)
+                if command_execution_state is not None:
+                    existed, value = command_execution_state
+                    if existed:
+                        event._extras[COMMAND_EXECUTION_EXTRA_KEY] = value
+                    else:
+                        event._extras.pop(COMMAND_EXECUTION_EXTRA_KEY, None)
 
     def _normalize_image_output(self, image_value: Any) -> str:
         """将图片输出归一化为可回传给上游的稳定地址格式"""
@@ -1200,15 +1226,15 @@ class LLMExecutorPlugin(Star):
         """执行当前可用插件的指令，根据用户或 Bot 自己的意图找到并执行对应插件指令；不清楚指令或参数时，用 search_command 查询。将输出发送到当前会话。默认以当前用户身份执行；as_bot=true 时以 Bot 自己的身份执行，支持执行 AstrBot 管理员指令。
 
         Args:
-            command(string): 要执行的指令名（不含前缀），如 "钓鱼"、"签到"、"背包"
-            args(string): 指令参数，多个参数用空格分隔。可以使用 @0, @1 等占位符指定 at_user_id_list 中对应用户的位置（可选）。
-            at_user_id_list(array[string]): 需要@的平台用户 ID 列表（可选）。QQ 官方 Bot 需要传 OpenID
-            at_qq_list(array[string]): at_user_id_list 的兼容别名（可选）
-            reply_image_url(string): 需要引用的图片URL（可选）
-            as_bot(boolean): 是否以Bot自己的身份执行（可选，默认false）。false=代理用户执行；true=Bot自己执行。普通指令可按用户意图使用；管理员指令只有在可信、明确、低风险且Bot是框架管理员时才可使用true
+            command(string): 指令名，不含前缀。
+            args(string): 空格分隔的参数；用 @0、@1 等指定 at_user_id_list 中用户的位置（可选）。
+            at_user_id_list(array[string]): 需要 @ 的用户 ID：OneBot 用 QQ 号，QQ 官方 Bot 用 member/user OpenID（可选）。
+            at_qq_list(array[string]): at_user_id_list 的兼容别名（可选）。
+            reply_image_url(string): 引用图片的 URL 或本地路径（可选）。
+            as_bot(boolean): false=代理用户，true=Bot 自己执行（可选，默认 false）。
 
         Returns:
-            JSON 格式的执行结果，包含 success、command、result/images 或 error 字段
+            执行状态、文本/图片或错误；指令输出同时发送到当前会话。
         """
         original_event = event
         event = self._unwrap_message_event(event)
@@ -1294,7 +1320,6 @@ class LLMExecutorPlugin(Star):
         result_texts = []
         result_images = []
         result_image_components = []
-        results_to_send = []
         handler: StarHandlerMetadata = handler_info["handler"]
         exec_event = base_event
 
@@ -1363,6 +1388,9 @@ class LLMExecutorPlugin(Star):
 
             logger.debug(f"执行指令，消息设置为: {base_event.message_str}")
 
+            # Filters must not mutate the caller's result or inherit its stop flag.
+            exec_event.clear_result()
+            exec_event.continue_event()
             filters_ok, filter_reason, parsed_params = self._validate_handler_filters(
                 handler, exec_event
             )
@@ -1377,90 +1405,87 @@ class LLMExecutorPlugin(Star):
                     ensure_ascii=False,
                 )
 
-            async for result in call_handler(
-                exec_event, handler.handler, **parsed_params
-            ):
-                current_result = (
-                    exec_event.get_result()
-                    if hasattr(exec_event, "get_result")
-                    else None
-                )
-                if current_result is not None:
-                    results_to_send.append(current_result)
-                    extracted = self._extract_content_from_result(current_result)
-                    result_texts.extend(extracted["texts"])
-                    result_images.extend(extracted["images"])
-                    result_image_components.extend(extracted["image_components"])
-                    exec_event.clear_result()
-                elif result is not None:
-                    results_to_send.append(result)
-                    extracted = self._extract_content_from_result(result)
-                    result_texts.extend(extracted["texts"])
-                    result_images.extend(extracted["images"])
-                    result_image_components.extend(extracted["image_components"])
-
-            total_text_length = sum(len(text) for text in result_texts)
+            # Discard transient filter results before starting the command handler.
+            exec_event.clear_result()
             platform_name = exec_event.get_platform_name()
-            prepared_results = self._prepare_results_for_platform(
-                results_to_send,
-                platform_name,
-            )
-            use_forward = (
-                self.enable_forward
-                and total_text_length > self.forward_threshold
-                and platform_name == "aiocqhttp"
-            )
-
             sent_count = 0
             send_errors = []
+            handler_result = handler.handler(exec_event, **parsed_params)
+            try:
+                async with aclosing(
+                    call_handler(
+                        exec_event,
+                        lambda *_args, **_kwargs: handler_result,
+                        **parsed_params,
+                    )
+                ) as command_results:
+                    async for result in command_results:
+                        current_result = exec_event.get_result()
+                        if current_result is not None:
+                            result = current_result
+                            exec_event.clear_result()
+                        elif result is None:
+                            continue
 
-            async def send_normal_results() -> None:
-                nonlocal sent_count
-                for command_result in prepared_results:
-                    try:
-                        await exec_event.send(command_result)
-                        sent_count += 1
-                        logger.debug("已发送指令结果给用户")
-                    except Exception as send_err:
-                        send_errors.append(str(send_err))
-                        logger.warning(f"发送结果失败: {send_err}")
-
-            if use_forward:
-                logger.info(
-                    f"文本长度 {total_text_length} 超过阈值 {self.forward_threshold}，使用合并转发"
-                )
-                try:
-                    all_components = []
-                    for result in results_to_send:
-                        if hasattr(result, "chain") and result.chain:
-                            all_components.extend(result.chain)
-                    if all_components:
-                        node = Node(
-                            uin=exec_event.get_self_id(),
-                            name="珈百璃",
-                            content=all_components,
+                        extracted = self._extract_content_from_result(result)
+                        result_texts.extend(extracted["texts"])
+                        result_images.extend(extracted["images"])
+                        result_image_components.extend(extracted["image_components"])
+                        prepared_results = self._prepare_results_for_platform(
+                            [result], platform_name
                         )
-                        await exec_event.send(exec_event.chain_result([node]))
-                        sent_count += 1
-                        logger.debug("已使用合并转发发送指令结果")
-                    else:
-                        await send_normal_results()
-                except Exception as forward_err:
-                    logger.error(f"合并转发失败，使用普通方式发送: {forward_err}")
-                    send_errors.append(str(forward_err))
-                    await send_normal_results()
-            else:
-                await send_normal_results()
+                        use_forward = (
+                            self.enable_forward
+                            and sum(len(text) for text in extracted["texts"])
+                            > self.forward_threshold
+                            and platform_name == "aiocqhttp"
+                        )
 
-            if prepared_results and sent_count == 0:
-                return json.dumps(
-                    {
-                        "success": False,
-                        "command": actual_command,
-                        "error": f"指令已执行，但结果发送失败: {'; '.join(send_errors) or '未知错误'}",
-                    },
-                    ensure_ascii=False,
-                )
+                        # Send before resuming handlers that wait for a user selection.
+                        if use_forward and getattr(result, "chain", None):
+                            try:
+                                node = Node(
+                                    uin=exec_event.get_self_id(),
+                                    name="珈百璃",
+                                    content=result.chain,
+                                )
+                                await exec_event.send(exec_event.chain_result([node]))
+                                sent_count += 1
+                                logger.debug("Command result sent as a forward message")
+                                continue
+                            except Exception as forward_err:
+                                logger.warning(
+                                    f"Forward message failed; sending normally: {forward_err}"
+                                )
+                                send_errors.append(str(forward_err))
+
+                        previous_sent_count = sent_count
+                        for command_result in prepared_results:
+                            try:
+                                await exec_event.send(command_result)
+                                sent_count += 1
+                                logger.debug("Command result sent to user")
+                            except Exception as send_err:
+                                send_errors.append(str(send_err))
+                                logger.warning(
+                                    f"Command result send failed: {send_err}"
+                                )
+
+                        if prepared_results and sent_count == previous_sent_count:
+                            return json.dumps(
+                                {
+                                    "success": False,
+                                    "command": actual_command,
+                                    "error": f"指令已执行，但结果发送失败: {'; '.join(send_errors)}",
+                                },
+                                ensure_ascii=False,
+                            )
+
+            finally:
+                # Older AstrBot adapters do not close the inner command generator.
+                # Finish its cleanup before restoring the caller's event state.
+                if inspect.isasyncgen(handler_result):
+                    await handler_result.aclose()
 
             response = {
                 "success": True,
@@ -1505,27 +1530,16 @@ class LLMExecutorPlugin(Star):
 
     @filter.llm_tool(name="list_executable_commands")
     async def list_executable_commands(self, event: AstrMessageEvent, **kwargs) -> str:
-        """📋 列出可执行的指令
+        """列出当前用户身份下通过执行器配置和平台检查的指令，按插件分组。
 
-        获取当前可以通过 execute_command 执行的指令列表。
-        当你不确定某个自然语言请求对应哪个指令，或不确定指令是否存在时，先使用此工具查询。
-
-        【使用原则】
-        - 此工具只负责列出当前用户身份下可见、可执行的指令。
-        - 普通非管理员指令可以按用户意图正常执行。
-        - 管理员权限指令可能不会出现在普通用户列表中；如果用户明确要求 Bot 自己处理管理员事务，execute_command(as_bot=true) 仍会根据 Bot 是否为框架管理员和安全规则再次校验。
-        - 即使某个高影响管理员指令出现在列表中，也不代表可以自动执行；重启、关闭、停止、更新、重载、删除、清空、重置、权限变更、群发、广播、@全体等仍默认禁止自动执行。
-
-        【使用场景】
-        - 用户问"你能帮我做什么" → 列出可执行的指令
-        - 用户问"有哪些功能可以用" → 列出可执行的指令
-        - 用户提出自然语言请求但你不知道指令名 → 先查询再选择合适指令
+        查找功能或查看可用指令时调用；管理员指令可能对普通用户不可见。
+        最终能否执行仍由 execute_command 校验，列入列表不代表可自动执行高影响管理员操作。
 
         Args:
-            category(string): 按插件名筛选（可选）
+            category(string): 按插件名筛选，支持部分匹配；留空查询全部（可选）。
 
         Returns:
-            JSON 格式的可执行指令列表，按插件分组
+            JSON 指令列表，包含总数及按插件分组的名称、描述和别名。
         """
         original_event = event
         event = self._unwrap_message_event(event)

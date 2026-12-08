@@ -1,5 +1,20 @@
 # 更新日志
 
+## [1.3.2] - 2026-12-09
+
+### Fixed
+
+- Send each command result before resuming interactive handlers, so selection prompts reach users before the command waits for their response.
+- Close the actual command generator on failure or cancellation before restoring the original event, including on AstrBot versions without the corresponding core cleanup fix.
+- Isolate the command's result and stop state from the caller and restore them after execution.
+
+### Changed
+
+- Mark command-filter validation as an executor invocation so compatible wake-prefix filters can distinguish it from incoming chat activation.
+- Simplify command parameter and command-list descriptions while preserving the approved `execute_command` description.
+
+---
+
 ## [1.3.1] - 2026-12-09
 
 ### Changed
